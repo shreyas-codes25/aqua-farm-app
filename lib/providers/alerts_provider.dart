@@ -1,17 +1,20 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import '../models/alert_item.dart';
-import 'dart:math';
-final alertsProvider = StateNotifierProvider<AlertsNotifier, List<AlertItem>>(
+
+final alertsProvider =
+StateNotifierProvider<AlertsNotifier, List<AlertItem>>(
       (ref) => AlertsNotifier(),
 );
-
 
 class AlertsNotifier extends StateNotifier<List<AlertItem>> {
   AlertsNotifier() : super([]);
 
-  void add(AlertItem alert) => state = [alert, ...state];
+  /// ➕ Add single alert
+  void add(AlertItem alert) {
+    state = [alert, ...state];
+  }
 
+  /// ✅ Acknowledge alert
   void acknowledge(String id) {
     state = [
       for (final a in state)
@@ -28,23 +31,23 @@ class AlertsNotifier extends StateNotifier<List<AlertItem>> {
     ];
   }
 
+  /// 🧹 Clear all alerts
   void clear() => state = [];
 
-  /// Add dummy alerts
+  /// 🧪 DEMO / TESTING: Add dummy alerts
   void addDummyAlerts(int count) {
-    final random = Random();
-    final types = ['High DO', 'Low pH', 'High Turbidity', 'Temperature Alert'];
-    final actions = ['Notified', 'Checked', 'Alarm Triggered', 'Ignored'];
+    final now = DateTime.now();
 
-    for (int i = 0; i < count; i++) {
-      final alert = AlertItem(
-        id: DateTime.now().millisecondsSinceEpoch.toString() + i.toString(),
-        type: types[random.nextInt(types.length)],
-        time: DateTime.now().subtract(Duration(minutes: random.nextInt(60))),
-        actionTaken: actions[random.nextInt(actions.length)],
-        acknowledged: random.nextBool(),
+    final dummyAlerts = List.generate(count, (i) {
+      return AlertItem(
+        id: '${now.millisecondsSinceEpoch}-$i',
+        type: 'Demo Alert ${i + 1}',
+        time: now.subtract(Duration(minutes: i * 2)),
+        actionTaken: 'No action taken',
+        acknowledged: false,
       );
-      add(alert);
-    }
+    });
+
+    state = [...dummyAlerts, ...state];
   }
 }

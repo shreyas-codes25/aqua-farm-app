@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import 'package:smartaquaapp/providers/history_provider.dart';
+import 'package:smartaquaapp/providers/history_provider.dart' hide sensorStreamProvider;
 import 'package:stylish_bottom_bar/stylish_bottom_bar.dart';
 
+import '../providers/transport_provider.dart';
+import '../services/bluetooth_service.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/species_provider.dart';
 import '../providers/alerts_provider.dart';
@@ -49,6 +51,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.read(bluetoothServiceProvider);
+
     final connectivity = ref.watch(connectivityProvider);
     final alerts = ref.watch(alertsProvider);
     final sensor = ref.watch(sensorStreamProvider);
@@ -57,7 +61,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       _buildDashboard(context, ref, sensor, connectivity),
       const ControlPanelScreen(),
       const AlertsScreen(),
-      const DOChartScreen(),
+      const SensorTrendsScreen(),
       const SettingsScreen(),
     ];
 
@@ -203,67 +207,131 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   Widget _buildHeader(
-    BuildContext context,
-    WidgetRef ref,
-    bool connectivity,
-    double width,
-  ) {
+      BuildContext context,
+      WidgetRef ref,
+      bool connectivity,
+      double width,
+      ) {
+    final btStatus = ref.watch(bluetoothStatusProvider);
+    final transportMode = ref.watch(transportModeProvider);
+
+    Color statusColor;
+    String statusText;
+    IconData statusIcon;
+
+    switch (btStatus) {
+      case BluetoothStatus.connected:
+        statusColor = Colors.green;
+        statusText = 'ESP Connected';
+        statusIcon = Icons.bluetooth_connected;
+        break;
+      case BluetoothStatus.connecting:
+        statusColor = Colors.orange;
+        statusText = 'Connecting...';
+        statusIcon = Icons.bluetooth_searching;
+        break;
+      case BluetoothStatus.disconnected:
+        statusColor = Colors.red;
+        statusText = 'Disconnected';
+        statusIcon = Icons.bluetooth_disabled;
+        break;
+      case BluetoothStatus.error:
+        statusColor = Colors.red;
+        statusText = 'Connection Error';
+        statusIcon = Icons.error_outline;
+        break;
+    }
+
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Flexible(
+        Expanded(
           child: Row(
             children: [
-              Icon(
-                connectivity ? Icons.cloud_done : Icons.cloud_off,
-                color: connectivity ? Colors.green : Colors.red,
-                size: 28,
-              ),
+              Icon(statusIcon, color: statusColor, size: 28),
               SizedBox(width: width * 0.02),
-              Flexible(
+              Expanded(
                 child: Text(
-                  connectivity ? 'Online' : 'Offline (Data stored locally)',
+                  statusText,
                   style: const TextStyle(fontWeight: FontWeight.w600),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              SizedBox(width: width * 0.02),
-              ElevatedButton(
-                onPressed: () => ref.read(connectivityProvider.notifier).state =
-                    !connectivity,
-                child: const Text('Toggle Offline'),
-              ),
             ],
           ),
         ),
+
+        /// 🔁 RETRY BUTTON
+        if (btStatus == BluetoothStatus.disconnected ||
+            btStatus == BluetoothStatus.error)
+          ElevatedButton.icon(
+            onPressed: btStatus == BluetoothStatus.connecting
+                ? null
+                : () {
+              ref
+                  .read(bluetoothServiceProvider)
+                  .retryConnection();
+            },
+            icon: const Icon(Icons.refresh),
+            label: const Text('Retry'),
+          )
+        else
+          Row(
+          children: [
+            ChoiceChip(
+              label: const Text('AUTO'),
+              selected: transportMode == TransportMode.auto,
+              onSelected: (_) {
+                ref.read(transportModeProvider.notifier).state =
+                    TransportMode.auto;
+
+                ref.read(bluetoothServiceProvider)
+                    .setTransportMode(TransportMode.auto);
+              },
+            ),
+            const SizedBox(width: 8),
+            ChoiceChip(
+              label: const Text('WiFi'),
+              selected: transportMode == TransportMode.wifiOnly,
+              selectedColor: Colors.teal,
+              onSelected: (_) {
+                ref.read(transportModeProvider.notifier).state =
+                    TransportMode.wifiOnly;
+
+                ref.read(bluetoothServiceProvider)
+                    .setTransportMode(TransportMode.wifiOnly);
+              },
+            ),
+          ],
+        ),
+
+
+        /// ⏳ CONNECTING INDICATOR
+        if (btStatus == BluetoothStatus.connecting)
+          const Padding(
+            padding: EdgeInsets.only(left: 12),
+            child: SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
       ],
     );
   }
 
   Widget _buildSensorCards(
-    BuildContext context,
-    WidgetRef ref,
-    dynamic reading,
-    double width,
-    double height,
-  ) {
-    final species = ref.watch(speciesProvider);
-    final threshold = species.doThreshold;
-
-    Color doColor;
-    if (reading.doLevel >= threshold) {
-      doColor = Colors.green;
-    } else if (reading.doLevel >= threshold - 0.5) {
-      doColor = Colors.orange;
-    } else {
-      doColor = Colors.red;
-    }
-
+      BuildContext context,
+      WidgetRef ref,
+      dynamic reading,
+      double width,
+      double height,
+      ) {
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _sensorCard(reading, threshold, doColor, ref, width),
+          _sensorCard(reading, width),
           SizedBox(height: height * 0.02),
           _summaryCard(reading, width),
         ],
@@ -271,75 +339,64 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
+
   Widget _sensorCard(
-    reading,
-    threshold,
-    doColor,
-    WidgetRef ref,
-    double width,
-  ) => Card(
-    elevation: 6,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-    child: Padding(
-      padding: EdgeInsets.all(width * 0.04),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Live Sensor Readings',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-          ),
-          SizedBox(height: width * 0.04),
-          Wrap(
-            spacing: width * 0.03,
-            runSpacing: width * 0.03,
+      reading,
+      double width,
+      ) =>
+      Card(
+        elevation: 6,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: Padding(
+          padding: EdgeInsets.all(width * 0.04),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _sensorTile(
-                'Temperature',
-                '${reading.temperature} °C',
-                Icons.thermostat_outlined,
-                Colors.orange,
-                width,
+              const Text(
+                'Live Sensor Readings',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
               ),
-              _sensorTile(
-                'pH',
-                '${reading.ph}',
-                Icons.science_outlined,
-                Colors.blue,
-                width,
+              SizedBox(height: width * 0.04),
+
+              Wrap(
+                spacing: width * 0.03,
+                runSpacing: width * 0.03,
+                children: [
+                  _sensorTile(
+                    'pH',
+                    reading.ph.toStringAsFixed(2),
+                    Icons.science_outlined,
+                    Colors.blue,
+                    width,
+                  ),
+                  _sensorTile(
+                    'Turbidity',
+                    '${reading.turbidity.toStringAsFixed(2)} NTU',
+                    Icons.opacity,
+                    Colors.brown,
+                    width,
+                  ),
+                  _sensorTile(
+                    'Temperature',
+                    '${reading.temperature.toStringAsFixed(1)} °C',
+                    Icons.thermostat_outlined,
+                    Colors.orange,
+                    width,
+                  ),
+
+                ],
               ),
-              _sensorTile(
-                'DO',
-                '${reading.doLevel} mg/L',
-                Icons.air,
-                doColor,
-                width,
-              ),
-              _sensorTile(
-                'Turbidity',
-                '${reading.turbidity} NTU',
-                Icons.opacity,
-                Colors.brown,
-                width,
+
+              SizedBox(height: width * 0.04),
+              Text(
+                'Last updated: ${DateFormat('yyyy-MM-dd HH:mm:ss').format(reading.time)}',
+                style: TextStyle(color: Colors.grey[600]),
               ),
             ],
           ),
-          SizedBox(height: width * 0.04),
-          Text(
-            'Species: ${ref.read(speciesProvider).label} (DO threshold: $threshold mg/L)',
-            style: TextStyle(
-              fontWeight: FontWeight.w500,
-              color: Colors.grey[800],
-            ),
-          ),
-          Text(
-            'Last updated: ${DateFormat('yyyy-MM-dd HH:mm:ss').format(reading.time)}',
-            style: TextStyle(color: Colors.grey[600]),
-          ),
-        ],
-      ),
-    ),
-  );
+        ),
+      );
+
 
   Widget _summaryCard(reading, double width) => Card(
     elevation: 6,
@@ -354,35 +411,37 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
           ),
           SizedBox(height: width * 0.03),
+
           Wrap(
             spacing: width * 0.03,
             runSpacing: width * 0.03,
             children: [
               _statTile(
-                'Temp',
-                '${reading.temperature} °C',
-                Icons.thermostat,
+                'pH',
+                reading.ph.toStringAsFixed(2),
+                Icons.science,
                 width,
               ),
-              _statTile(
-                'DO',
-                '${reading.doLevel} mg/L',
-                Icons.water_drop,
-                width,
-              ),
-              _statTile('pH', '${reading.ph}', Icons.science, width),
               _statTile(
                 'Turbidity',
-                '${reading.turbidity} NTU',
+                '${reading.turbidity.toStringAsFixed(2)} NTU',
                 Icons.opacity,
                 width,
               ),
+              _statTile(
+                'Temperature',
+                '${reading.temperature.toStringAsFixed(1)} °C',
+                Icons.thermostat_outlined,
+                width,
+              ),
+
             ],
           ),
         ],
       ),
     ),
   );
+
 
   Widget _statTile(String title, String value, IconData icon, double width) =>
       Container(

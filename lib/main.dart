@@ -54,7 +54,8 @@ class SmartAquaApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: 'Smart Aqua Prototype',
       theme: smartAquaTheme,
-      home: const LoginScreen(),
+      home: const DashboardScreen(),
+
     );
   }
 }

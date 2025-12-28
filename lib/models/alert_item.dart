@@ -5,7 +5,6 @@ class AlertItem {
   final String actionTaken;
   bool acknowledged;
 
-
   AlertItem({
     required this.id,
     required this.type,
@@ -13,4 +12,15 @@ class AlertItem {
     required this.actionTaken,
     this.acknowledged = false,
   });
+
+  /// ✅ API → Model
+  factory AlertItem.fromApi(Map<String, dynamic> json) {
+    return AlertItem(
+      id: json['id']?.toString() ?? '',
+      type: json['type'] ?? 'unknown',
+      actionTaken: json['actionTaken'] ?? 'None',
+      acknowledged: json['acknowledged'] ?? false,
+      time: DateTime.parse(json['timestamp']),
+    );
+  }
 }
