@@ -154,6 +154,7 @@ class BluetoothService {
         turbidity: (data['turbidity'] as num).toDouble(),
         time: DateTime.now(),
         doLevel: 12,
+        restock: data['restock'] == true,
         temperature: (data['temperature'] as num).toDouble(),
       );
 
@@ -173,7 +174,7 @@ class BluetoothService {
       // 🔥🔥🔥 NEW: SEND TO CLOUD API 🔥🔥🔥
       ref.read(apiServiceProvider).postReading(
         sensorId: 'esp32-sim-1',
-        farmId: 'pond-A',
+        farmId: 'pond-B',
         temperature: reading.temperature,
         turbidity: reading.turbidity,
         ph: reading.ph,

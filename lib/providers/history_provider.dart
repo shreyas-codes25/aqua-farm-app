@@ -26,6 +26,7 @@ final sensorStreamProvider = StreamProvider<SensorReading>((ref) {
       temperature: double.parse(temp.toStringAsFixed(2)),
       ph: double.parse(ph.toStringAsFixed(2)),
       doLevel: double.parse(lastDO.toStringAsFixed(2)),
+      restock: false,
       turbidity: double.parse(turb.toStringAsFixed(2)),
     );
   }).asBroadcastStream();

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:smartaquaapp/screens/dashboard_screen.dart';
 import 'package:smartaquaapp/screens/login_screen.dart';
+import 'package:smartaquaapp/services/scheduler_service.dart';
 import 'package:smartaquaapp/theme/theme.dart';
 
 // 🚨 Import the local notifications plugin
@@ -18,6 +19,8 @@ FlutterLocalNotificationsPlugin();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  await SchedulerService.instance.init();
 
   // 🧩 Android initialization settings
   const AndroidInitializationSettings androidInitSettings =
@@ -41,6 +44,8 @@ Future<void> main() async {
       AndroidFlutterLocalNotificationsPlugin>();
   await androidPlugin?.requestNotificationsPermission();
   // await androidPlugin?.requestNotificationPolicyAccess();
+
+
 
   runApp(const ProviderScope(child: SmartAquaApp()));
 }

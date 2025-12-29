@@ -1,113 +1,178 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../services/scheduler_service.dart';
+import '../services/cloud_command_service.dart';
 
-import '../providers/control_providers.dart';
-import '../services/bluetooth_service.dart';
-
-class ControlPanelScreen extends ConsumerWidget {
+class ControlPanelScreen extends StatefulWidget {
   const ControlPanelScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final pump = ref.watch(pumpProvider);
-    final aerator = ref.watch(aeratorProvider);
-    final bt = ref.read(bluetoothServiceProvider);
+  State<ControlPanelScreen> createState() => _ControlPanelScreenState();
+}
 
+class _ControlPanelScreenState extends State<ControlPanelScreen> {
+  final scheduler = SchedulerService.instance;
+  bool _loading = false;
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Control Panel')),
-      body: Padding(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Manual Controls',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 12),
+            _manualControls(),
+            const Divider(height: 40),
 
-            // ---------- PUMP ----------
-            // _buildControlTile(
-            //   title: 'Water Pump',
-            //   value: pump,
-            //   icon: Icons.water,
-            //   onChanged: (v) {
-            //     // ref.read(pumpProvider.notifier).state = v;
-            //     // bt.sendCommand('pump');
-            //   },
-            // ),
+            _section('Feeder Scheduler'),
+            _daySelector(scheduler.feedDays),
+            _feedTimeList(),
+            _addFeedTime(),
 
-            const SizedBox(height: 12),
 
-            // ---------- AERATOR (future) ----------
-            _buildControlTile(
-              title: 'Aerator',
-              value: aerator,
-              icon: Icons.air,
-              onChanged: (v) {
-                ref.read(pumpProvider.notifier).state = v;
-                ref.read(aeratorProvider.notifier).state = v;
-                bt.sendCommand('pump');
-              },
+            const Divider(height: 40),
 
-            ),
+            _section('Pump Scheduler'),
+            _daySelector(scheduler.pumpDays),
+            _timeRow('Pump ON', scheduler.pumpOn, (v) {
+              scheduler.pumpOn = v;
+              scheduler.save();
+              setState(() {});
+            }),
+            _timeRow('Pump OFF', scheduler.pumpOff, (v) {
+              scheduler.pumpOff = v;
+              scheduler.save();
+              setState(() {});
+            }),
 
-            const SizedBox(height: 24),
-            const Divider(),
-            const SizedBox(height: 16),
-
-            const Text(
-              'Feeding Controls',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-            ),
-
-            const SizedBox(height: 12),
-
-            Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton.icon(
-                    icon: const Icon(Icons.restaurant),
-                    label: const Text('Feed'),
-                    onPressed: () {
-                      bt.sendCommand('feed');
-                    },
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    icon: const Icon(Icons.restart_alt),
-                    label: const Text('Reset'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.orange,
-                    ),
-                    onPressed: () {
-                      bt.sendCommand('reset');
-                    },
-                  ),
-                ),
-              ],
-            ),
+            _saveButton(),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildControlTile({
-    required String title,
-    required bool value,
-    required IconData icon,
-    required Function(bool) onChanged,
-  }) {
-    return Card(
-      elevation: 3,
-      child: ListTile(
-        leading: Icon(icon, color: Colors.teal),
-        title: Text(title),
-        trailing: Switch(value: value, onChanged: onChanged),
+  // ---------- MANUAL ----------
+  Widget _manualControls() => Column(
+    children: [
+      Padding(
+        padding: const EdgeInsets.all(8.0),
+        child: _action('Pump ON / OFF', Icons.power, () => _send('pump')),
       ),
+      Padding(
+        padding: const EdgeInsets.all(8.0),
+        child: _action('Feed Now', Icons.restaurant, () => _send('feed')),
+      ),
+      Padding(
+        padding: const EdgeInsets.all(8.0),
+        child: _action('Reset Feeder', Icons.restart_alt, () => _send('reset')),
+      ),
+    ],
+  );
+
+  // ---------- FEED ----------
+  Widget _feedTimeList() => Column(
+    children: scheduler.feedTimes
+        .map(
+          (t) => ListTile(
+        title: Text('Feed at $t'),
+        trailing: IconButton(
+          icon: const Icon(Icons.delete),
+          onPressed: () {
+            scheduler.feedTimes.remove(t);
+            scheduler.save();
+            setState(() {});
+          },
+        ),
+      ),
+    )
+        .toList(),
+  );
+
+  Widget _addFeedTime() => TextButton.icon(
+    icon: const Icon(Icons.add),
+    label: const Text('Add Feed Time'),
+    onPressed: () async {
+      final t =
+      await showTimePicker(context: context, initialTime: TimeOfDay.now());
+      if (t != null) {
+        scheduler.feedTimes.add(_fmt(t));
+        scheduler.save();
+        setState(() {});
+      }
+    },
+  );
+
+  // ---------- UI HELPERS ----------
+  Widget _section(String t) => Align(
+    alignment: Alignment.centerLeft,
+    child: Text(t,
+        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+  );
+
+  Widget _daySelector(List<bool> days) {
+    const labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    return Wrap(
+      spacing: 6,
+      children: List.generate(7, (i) {
+        return ChoiceChip(
+          label: Text(labels[i]),
+          selected: days[i],
+          onSelected: (v) {
+            days[i] = v;
+            scheduler.save();
+            setState(() {});
+          },
+        );
+      }),
     );
   }
+
+  Widget _timeRow(String label, String? time, ValueChanged<String> onPick) =>
+      ListTile(
+        title: Text(label),
+        subtitle: Text(time ?? '--:--'),
+        trailing: IconButton(
+          icon: const Icon(Icons.access_time),
+          onPressed: () async {
+            final t = await showTimePicker(
+                context: context, initialTime: TimeOfDay.now());
+            if (t != null) onPick(_fmt(t));
+          },
+        ),
+      );
+
+  Widget _saveButton() => ElevatedButton(
+    onPressed: () async {
+      await scheduler.save();
+      _snack('Schedule saved');
+    },
+    child: const Text('Save Schedule'),
+  );
+
+  Widget _action(String label, IconData icon, VoidCallback onTap) =>
+      SizedBox(
+        width: double.infinity,
+        height: 54,
+        child: ElevatedButton.icon(
+          icon: Icon(icon),
+          label: Text(label),
+          onPressed: _loading ? null : onTap,
+        ),
+      );
+
+  // ---------- COMMAND ----------
+  Future<void> _send(String action) async {
+    setState(() => _loading = true);
+    await CloudCommandService.sendCommand(action);
+    setState(() => _loading = false);
+  }
+
+  void _snack(String msg) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  String _fmt(TimeOfDay t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 }
